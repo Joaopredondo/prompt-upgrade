@@ -1,0 +1,16 @@
+{
+  "name": "prompt-upgrade",
+  "owner": {
+    "name": "joao.alexandre"
+  },
+  "metadata": {
+    "description": "Turns a rough request into an engineering prompt for Claude Code (level 1 to 3)"
+  },
+  "plugins": [
+    {
+      "name": "prompt-upgrade",
+      "source": "./",
+      "description": "Turns a rough request into an engineering prompt for Claude Code in a pane before it is sent: environment, level 1 to 3, essential questions, agents, models, review, tests and a final report"
+    }
+  ]
+}

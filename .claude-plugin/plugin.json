@@ -1,0 +1,18 @@
+{
+  "name": "prompt-upgrade",
+  "version": "0.2.0",
+  "description": "Turns a rough request into an engineering prompt for Claude Code in a pane before it is sent: it reads the environment, classifies the task (level 1 to 3), asks only what is essential, and writes a prompt proportional to the level, from a direct fix to a multi-agent spec with models, review, tests and a final report. Nothing runs until you press Run it.",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "author": {
+    "name": "joao.alexandre"
+  },
+  "userConfig": {
+    "model": {
+      "type": "string",
+      "title": "Model for the analysis and the prompt",
+      "description": "auto (the default) picks by step and level: Sonnet analyses; Sonnet writes levels 1 and 2, Opus writes level 3. Any other alias or id forces that model on both calls.",
+      "default": "auto"
+    }
+  }
+}
