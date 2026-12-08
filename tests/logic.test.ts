@@ -17,7 +17,7 @@ import {
   withTestQuestion,
 } from '../hooks/logic'
 import type { Submission } from '../hooks/logic'
-import { TEST_QUESTION } from '../hooks/rules'
+import { ANALYSIS_RULES, GENERATOR_RULES, TEST_QUESTION } from '../hooks/rules'
 import { big, rowWidth, view, wrap } from '../hooks/view'
 import type { Flow, Upgrade } from '../types'
 
@@ -131,6 +131,31 @@ describe('reading the rewrite', () => {
     expect(request.prompt.indexOf('INSTRUÇÕES')).toBeLessThan(request.prompt.indexOf('<pedido>'))
     expect(request.system).toContain('Agent Teams')
     expect(request.system).toContain('<arquitetura>')
+  })
+})
+
+describe('the engineering standard', () => {
+  test('the generator keeps the methodology, the collaboration and the limits it promises', () => {
+    for (const piece of [
+      'superpowers:using-superpowers', // methodology at the start, when listed
+      'grilling', // the questioning skill an agent can invoke
+      'pedido e INSTRUÇÕES DO PROJETO vencem a skill',
+      'Não equivalem a Agent Teams', // subagents are not a team
+      'Nunca simular equipe, mensagem ou colaboração',
+      'O Code Reviewer manda os problemas direto ao Implementer',
+      'um arquivo, um dono',
+      'não ampliam permissões',
+      '<TASK-ID>-Planning-Lead',
+      'escreva o valor real, nunca o marcador',
+      'só com autorização da pessoa', // no new agent definitions without the person
+      'escalone os papéis por fase',
+    ]) {
+      expect(GENERATOR_RULES, piece).toContain(piece)
+    }
+  })
+
+  test('the analysis weighs the same criteria the standard names', () => {
+    expect(ANALYSIS_RULES).toContain('escopo, quantidade de componentes, complexidade arquitetural, dependências, regras de negócio e risco de regressão')
   })
 })
 
