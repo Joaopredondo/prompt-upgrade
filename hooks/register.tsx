@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { ButtonProps, EngineInterface, Register, RenderSurface, TextProps, UiOpenResult } from 'claude-code'
 
 import type { Answer, Flow, Question, Upgrade } from '../types'
-import { classify, describeEnvironment, explain, parseAnalysis, parseRewrite, pickModel, planName, questionRequest, readGitStatus, readHistory, remember, rewriteRequest, withTestQuestion } from './logic'
+import { classify, describeEnvironment, explain, parseAnalysis, parseRewrite, pickModel, planName, questionRequest, readGitStatus, readHistory, readNestedRepos, remember, rewriteRequest, withTestQuestion } from './logic'
 import { GOLD, HAIR, INK, MUTED, TEXT, view } from './view'
 import type { ButtonSeg, Row, TextSeg } from './view'
 
@@ -111,14 +111,18 @@ const FILE_CAP = 20_000
 const ALL_CAP = 60_000
 const CLI_PROBE = 'PATH="$PATH:$HOME/.local/bin:$HOME/.grok/bin"; for c in grok codex gemini gh glab; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done'
 
+// A workspace of many projects keeps one .git per project folder; the root's own git then says nothing of the task.
+const NESTED_PROBE = "find . -mindepth 2 -maxdepth 2 -name .git -printf '%h\\n' 2>/dev/null"
+
 const unique = (items: readonly string[]) => [...new Set(items.filter(one => one.trim() !== ''))]
 
 // What the session has: the working folder, git, CLIs, agents, MCP servers and skills, read now. Whatever
 // cannot be read is left out: the model is told the list is the only one it may name.
 async function gather($: Engine): Promise<string> {
   const cwd = await $.session.cwd().catch(() => '')
-  const [git, clis, usage] = await Promise.all([
+  const [git, nested, clis, usage] = await Promise.all([
     $.process.run(['git', 'status', '--porcelain', '--branch'], { timeoutMs: 8_000 }).catch(() => null),
+    $.process.run(['sh', '-c', NESTED_PROBE], { timeoutMs: 8_000 }).catch(() => null),
     $.process.run(['sh', '-c', CLI_PROBE], { timeoutMs: 8_000 }).catch(() => null),
     $.session.usage({ breakdown: 'summary' }).catch(() => null),
   ])
@@ -129,6 +133,7 @@ async function gather($: Engine): Promise<string> {
     cwd,
     ...status,
     isRepo,
+    repos: nested && nested.exitCode === 0 ? readNestedRepos(nested.stdout) : [],
     clis: clis ? unique(clis.stdout.split('\n').map(one => one.trim())) : [],
     agents: unique((breakdown?.agents ?? []).map(one => one.agentType)),
     mcpServers: unique((breakdown?.mcpTools ?? []).map(one => one.serverName)),

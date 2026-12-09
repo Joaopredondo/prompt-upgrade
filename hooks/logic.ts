@@ -235,6 +235,8 @@ export type Environment = {
   branch: string
   changed: number
   isRepo: boolean
+  /** Git repositories one folder below the working folder: a workspace of many projects. */
+  repos?: string[]
   clis: string[]
   agents: string[]
   mcpServers: string[]
@@ -242,9 +244,23 @@ export type Environment = {
 }
 
 /** The environment as the model reads it: the only list of tools it may name. */
+const REPOS_SHOWN = 60
+
+/** The folders that hold their own .git, from `find . -mindepth 2 -maxdepth 2 -name .git -printf '%h\n'`. */
+export function readNestedRepos(stdout: string): string[] {
+  const names = stdout.split('\n').map(line => line.trim().replace(/^\.\//, '')).filter(name => name !== '' && name !== '.')
+  return [...new Set(names)].sort()
+}
+
 export function describeEnvironment(env: Environment): string {
   const list = (items: readonly string[]) => (items.length === 0 ? 'nenhum encontrado' : items.join(', '))
-  const git = env.isRepo ? `branch ${env.branch || '(desconhecida)'}; ${env.changed} entradas alteradas ou não rastreadas` : 'não é um repositório git'
+  const own = env.isRepo ? `branch ${env.branch || '(desconhecida)'}; ${env.changed} entradas alteradas ou não rastreadas` : 'não é um repositório git'
+  const repos = env.repos ?? []
+  const shown = repos.slice(0, REPOS_SHOWN).join(', ') + (repos.length > REPOS_SHOWN ? ` e mais ${repos.length - REPOS_SHOWN}` : '')
+  const git =
+    repos.length === 0
+      ? own
+      : `workspace com ${repos.length} repositórios git próprios (${shown}), cada um com a sua branch. ${env.isRepo ? `O git da raiz (${own}) é do workspace, não do repositório da tarefa.` : 'A raiz não é um repositório git.'}`
   return [
     'AMBIENTE (lido agora pelo mod; é a única lista de ferramentas que o prompt pode citar como disponível):',
     `- Diretório de trabalho: ${env.cwd || '(desconhecido)'}`,

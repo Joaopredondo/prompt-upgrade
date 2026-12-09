@@ -84,6 +84,7 @@ function world(on: any, { replies = [] as Reply[], stored = {} as Record<string,
   on('process.run', (_$: any, e: any) => {
     seen.ran.push(e.argv)
     if (e.argv[0] === 'git') return { value: { exitCode: 0, stdout: '## feature-x\n M a.java\n', stderr: '' } }
+    if (String(e.argv[2]).startsWith('find ')) return { value: { exitCode: 0, stdout: './orders\n', stderr: '' } }
     return { value: { exitCode: 0, stdout: 'grok\ncodex\n', stderr: '' } }
   })
   on('fs.read', (_$: any, e: any) => ({ value: e.path === '/work/CLAUDE.md' ? 'Regra 1: nunca trocar o ORM.' : '' }))
@@ -400,6 +401,7 @@ test('a level 3 request: the environment goes to the analysis, the tests questio
 
   let ui = await showing($, 'Os agentes podem rodar build ou testes nesta demanda?')
   expect(seen.asked[0]?.prompt).toContain('branch feature-x; 1 entradas')
+  expect(seen.asked[0]?.prompt).toContain('workspace com 1 repositórios git próprios (orders)')
   expect(seen.asked[0]?.prompt).toContain('CLIs no PATH: grok, codex')
   expect(seen.asked[0]?.prompt).toContain('Skills: java-backend')
   expect(seen.asked[0]?.system).toContain('Classifique a complexidade')

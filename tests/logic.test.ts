@@ -12,6 +12,7 @@ import {
   planName,
   readGitStatus,
   readHistory,
+  readNestedRepos,
   remember,
   rewriteRequest,
   withTestQuestion,
@@ -149,6 +150,12 @@ describe('the engineering standard', () => {
       'escreva o valor real, nunca o marcador',
       'só com autorização da pessoa', // no new agent definitions without the person
       'escalone os papéis por fase',
+      'a partir da branch oficial da versão-alvo', // a task branch, from the official one
+      'Nunca usar como base a branch em que o repositório está',
+      'o git da raiz não descreve a tarefa',
+      'Skills de domínio', // offered as optional at every level
+      'se achar válido, use',
+      'Em todo nível, se o AMBIENTE listar a CLI', // grok, codex as an optional second opinion
     ]) {
       expect(GENERATOR_RULES, piece).toContain(piece)
     }
@@ -209,6 +216,18 @@ describe('the analysis', () => {
     expect(text).toContain('CLIs no PATH: grok')
     expect(text).toContain('Agents do Agent tool: nenhum encontrado')
     expect(text).toContain('Skills: java-backend')
+    expect(text).toContain('Git: branch main; 0 entradas')
+  })
+
+  test('a workspace of many repositories says the root git is not the task', () => {
+    expect(readNestedRepos('./orders\n./billing\n./orders\n\n')).toEqual(['billing', 'orders'])
+    const base = { cwd: '/w', branch: 'scratch', changed: 103, isRepo: true, clis: [], agents: [], mcpServers: [], skills: [] }
+    const text = describeEnvironment({ ...base, repos: ['billing', 'orders'] })
+    expect(text).toContain('workspace com 2 repositórios git próprios (billing, orders)')
+    expect(text).toContain('O git da raiz (branch scratch; 103 entradas alteradas ou não rastreadas) é do workspace, não do repositório da tarefa.')
+    expect(describeEnvironment({ ...base, isRepo: false, repos: ['billing'] })).toContain('A raiz não é um repositório git.')
+    const many = describeEnvironment({ ...base, repos: Array.from({ length: 65 }, (_, n) => `r${n}`) })
+    expect(many).toContain('e mais 5')
   })
 
   test('the level 3 file is named by the ticket, else the id', () => {
