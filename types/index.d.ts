@@ -39,6 +39,8 @@ export type Flow = {
   analysis: Analysis | null
   /** What the mod read of the environment (skills, agents, MCP, CLIs, git), as the model gets it. */
   env: string
+  /** The ticket the request names, read from the tracker and put in words for the model; '' when not read. */
+  ticket?: string
   /** The generator's reading of the request, shown in the review. */
   interpretation: string
   /** Complexity: 1 simple, 2 intermediate, 3 complex; 0 when unknown (an upgrade from 0.1). */
@@ -64,6 +66,10 @@ export type Analysis = {
   implicit: string[]
   risks: string[]
   assumptions: string[]
+  /** False when neither the request nor a ticket says what changes: the mod then asks the scope. */
+  scopeKnown?: boolean
+  /** The scope was not known: a level 2 prompt that stops before coding if the task turns out to be level 3. */
+  gate?: boolean
 }
 
 /** One finished upgrade, as the history keeps it. */

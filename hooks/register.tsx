@@ -3,7 +3,27 @@ import { atom, read, update } from 'claude-code'
 import type { ButtonProps, EngineInterface, Register, RenderSurface, TextProps, UiOpenResult } from 'claude-code'
 
 import type { Answer, Flow, Question, Upgrade } from '../types'
-import { classify, describeEnvironment, explain, parseAnalysis, parseRewrite, pickModel, planName, questionRequest, readGitStatus, readHistory, readNestedRepos, remember, rewriteRequest, withTestQuestion } from './logic'
+import {
+  applyScope,
+  classify,
+  describeEnvironment,
+  explain,
+  parseAnalysis,
+  parseRewrite,
+  pickModel,
+  planName,
+  questionRequest,
+  readCloudId,
+  readGitStatus,
+  readHistory,
+  readNestedRepos,
+  readTicket,
+  remember,
+  rewriteRequest,
+  ticketIn,
+  withScopeQuestion,
+  withTestQuestion,
+} from './logic'
 import { GOLD, HAIR, INK, MUTED, TEXT, view } from './view'
 import type { ButtonSeg, Row, TextSeg } from './view'
 
@@ -25,6 +45,7 @@ const IDLE: Flow = {
   isFromHistory: false,
   analysis: null,
   env: '',
+  ticket: '',
   interpretation: '',
   level: 0,
   savedTo: '',
@@ -111,6 +132,9 @@ const FILE_CAP = 20_000
 const ALL_CAP = 60_000
 const CLI_PROBE = 'PATH="$PATH:$HOME/.local/bin:$HOME/.grok/bin"; for c in grok codex gemini gh glab; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done'
 
+// Agent Teams is experimental and off unless this variable is 1; the level 3 prompt depends on it.
+const TEAMS_PROBE = 'printenv CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'
+
 // A workspace of many projects keeps one .git per project folder; the root's own git then says nothing of the task.
 const NESTED_PROBE = "find . -mindepth 2 -maxdepth 2 -name .git -printf '%h\\n' 2>/dev/null"
 
@@ -120,10 +144,11 @@ const unique = (items: readonly string[]) => [...new Set(items.filter(one => one
 // cannot be read is left out: the model is told the list is the only one it may name.
 async function gather($: Engine): Promise<string> {
   const cwd = await $.session.cwd().catch(() => '')
-  const [git, nested, clis, usage] = await Promise.all([
+  const [git, nested, clis, teams, usage] = await Promise.all([
     $.process.run(['git', 'status', '--porcelain', '--branch'], { timeoutMs: 8_000 }).catch(() => null),
     $.process.run(['sh', '-c', NESTED_PROBE], { timeoutMs: 8_000 }).catch(() => null),
     $.process.run(['sh', '-c', CLI_PROBE], { timeoutMs: 8_000 }).catch(() => null),
+    $.process.run(['sh', '-c', TEAMS_PROBE], { timeoutMs: 8_000 }).catch(() => null),
     $.session.usage({ breakdown: 'summary' }).catch(() => null),
   ])
   const breakdown = usage?.context.breakdown
@@ -138,7 +163,25 @@ async function gather($: Engine): Promise<string> {
     agents: unique((breakdown?.agents ?? []).map(one => one.agentType)),
     mcpServers: unique((breakdown?.mcpTools ?? []).map(one => one.serverName)),
     skills: unique((breakdown?.skills?.skillFrontmatter ?? []).map(one => one.name)),
+    agentTeams: teams !== null && teams.exitCode === 0 && teams.stdout.trim() === '1',
   })
+}
+
+type ToolText = { content: Array<{ type: string; text?: string }>; isError: boolean } | null
+const textOf = (result: ToolText) => (result && !result.isError ? result.content.map(block => (block.type === 'text' ? (block.text ?? '') : '')).join('') : '')
+
+// The ticket the request names, read through a connected MCP server that offers getJiraIssue, with the session's
+// own connection. '' when there is none, the call fails or the answer cannot be read: the scope question covers it.
+async function fetchTicket($: Engine, key: string): Promise<string> {
+  if (key === '') return ''
+  const usage = await $.session.usage({ breakdown: 'summary' }).catch(() => null)
+  const tool = (usage?.context.breakdown?.mcpTools ?? []).find(one => one.name.endsWith('__getJiraIssue'))
+  if (!tool) return ''
+  const sites = textOf(await $.mcp.call(tool.serverName, 'getAccessibleAtlassianResources', {}).catch(() => null))
+  const cloudId = readCloudId(sites)
+  if (cloudId === '') return ''
+  const args = { cloudId, issueIdOrKey: key, view: 'evidence', responseContentFormat: 'markdown' }
+  return readTicket(textOf(await $.mcp.call(tool.serverName, 'getJiraIssue', args).catch(() => null)))
 }
 
 // The project's instructions the executing session will load (CLAUDE.md, AGENTS.md), so the prompt never
@@ -179,15 +222,17 @@ async function save($: Engine, started: Flow, prompt: string): Promise<string> {
 
 // Step 3: asks for the engineering prompt. `from` is the run the caller saw; a flow that moved on since is left alone.
 async function rewrite($: Engine, from: number) {
-  const started = await move($, now =>
-    now.runId === from && now.original !== ''
-      ? { ...now, step: 'rewriting', runId: now.runId + 1, otherAt: -1, note: '', answers: now.answers.map(one => (one.state === 'open' ? SKIPPED : one)) }
-      : null,
-  )
+  const started = await move($, now => {
+    if (now.runId !== from || now.original === '') return null
+    const answers = now.answers.map(one => (one.state === 'open' ? SKIPPED : one))
+    // The scope question's answer sets the level the prompt is written at, and the model it is written with.
+    const analysis = applyScope(now.analysis, now.questions, answers)
+    return { ...now, step: 'rewriting', runId: now.runId + 1, otherAt: -1, note: '', answers, analysis, level: analysis?.level ?? now.level }
+  })
   if (!started) return
   const id = started.runId
   try {
-    const context = { analysis: started.analysis, env: started.env, instructions: await instructions($) }
+    const context = { analysis: started.analysis, env: started.env, instructions: await instructions($), ticket: started.ticket ?? '' }
     const pick = pickModel('generation', started.level, modelOption)
     const reply = await $.model.complete({ ...pick, ...rewriteRequest(started.original, started.questions, started.answers, context), timeoutMs: 600_000 })
     if (!reply.isAnswered) return await fail($, id, 'rewrite', explain(reply))
@@ -214,18 +259,21 @@ async function ask($: Engine, id: number) {
   if (now.runId !== id || now.step !== 'reading') return
   let questions: Question[]
   let analysis: Flow['analysis']
-  const env = now.env !== '' ? now.env : await gather($).catch(() => '')
+  const [env, ticket] = await Promise.all([
+    now.env !== '' ? now.env : gather($).catch(() => ''),
+    now.ticket ? now.ticket : fetchTicket($, ticketIn(now.original)).catch(() => ''),
+  ])
   try {
     const pick = pickModel('analysis', 0, modelOption)
-    const reply = await $.model.complete({ ...pick, ...questionRequest(now.original, env), timeoutMs: 120_000 })
+    const reply = await $.model.complete({ ...pick, ...questionRequest(now.original, env, ticket), timeoutMs: 120_000 })
     if (!reply.isAnswered) return await fail($, id, 'questions', explain(reply))
     const parsed = parseAnalysis(reply.text, now.original)
     analysis = parsed.analysis
-    questions = withTestQuestion(parsed.questions, analysis)
+    questions = withTestQuestion(withScopeQuestion(parsed.questions, analysis, now.original, ticket !== ''), analysis)
   } catch {
     return await fail($, id, 'questions', 'The model could not be reached.')
   }
-  const known = await move($, one => (one.runId === id ? { ...one, env, analysis, level: analysis?.level ?? 0 } : null))
+  const known = await move($, one => (one.runId === id ? { ...one, env, ticket, analysis, level: analysis?.level ?? 0 } : null))
   if (!known) return
   if (questions.length === 0) return await rewrite($, id)
   await move($, one => (one.runId === id ? { ...one, step: 'questions', questions, answers: questions.map(() => OPEN) } : null))

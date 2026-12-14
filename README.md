@@ -29,6 +29,9 @@ In the pane: answer up to three questions (or skip), then **Run it**, **Edit** (
    - **2 Intermediate**: a feature or business rule across several classes. Plan, implementation, independent review by a subagent, tests.
    - **3 Complex**: several modules or layers, heavy investigation or high regression risk. Agent Teams (subagents as a fallback), with a Planning Lead and only the roles the task needs.
    It asks only what is essential. When the task changes code it also asks whether the agents may build or run tests.
+   - **Ticket.** When the request names a ticket (`PROJ-123`) and the session has a Jira MCP server connected (one with `getJiraIssue`, such as the Atlassian connector), the mod reads the ticket first, with the session's own connection, and both calls get its summary, type, status, versions, links, description and latest comments. The level then follows what the ticket describes, not the short request.
+   - **Scope question.** When the ticket cannot be read and the request does not say what changes, the pane asks the scope, and the answer sets the level. "Not known" gives a level 2 prompt that stops before coding if the task turns out to be level 3.
+   - **Fixed level.** Writing "level 3", "nível 3" or "N3" in the request sets the level, whatever the analysis says.
 3. **Generation.** The second call writes the prompt in the structure of its level, with roles, models and effort per agent, names prefixed by the ticket (or a short id, never an invented number), communication, review, tests, a correction loop and the final report. Before it answers, it checks its own prompt for contradictions, tools that do not exist and conflicts with the project's instructions.
 4. **Review.** The pane shows the reading of the request, the level, the execution plan and the prompt. A level 3 prompt is also saved to `plans/<TICKET>-prompt.md`, never over an existing file.
 

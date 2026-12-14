@@ -258,6 +258,14 @@ function numbers(before: number, after: number, added: number, width: number, le
   return [[t(String(before), TEXT, { isBold: true }), t('→', MUTED), t(String(after), GOLD, { isBold: true }), t(mark, MUTED), t(String(level > 0 ? level : added), GREEN, { isBold: true })]]
 }
 
+/** "Read PROJ-123 from the tracker: summary", from the ticket text the model got; '' when none was read. */
+export function ticketLine(ticket: string): string {
+  const key = /^TICKET (\S+)/.exec(ticket)?.[1] ?? ''
+  if (key === '') return ''
+  const summary = /^- Resumo: (.+)$/m.exec(ticket)?.[1] ?? ''
+  return `Read ${key} from the tracker${summary ? `: ${summary}` : ''}`
+}
+
 function review(flow: Flow, width: number): Row[] {
   const rows: Row[] = [...numbers(countWords(flow.original), countWords(flow.upgraded), flow.added.length, width, flow.level), []]
   const leave = flow.isFromHistory ? button('history', 'Back', 'quiet') : button('cancel', 'Cancel', 'quiet')
@@ -265,6 +273,8 @@ function review(flow: Flow, width: number): Row[] {
   rows.push(...pack([button('run', 'Run it', 'gold'), button('edit', 'Edit', 'slate'), button('copy', 'Copy', 'slate'), leave], width))
   if (flow.note !== '') rows.push([t(fit(flow.note, width), flow.note.startsWith('Copied') ? GREEN : AMBER)])
   if (flow.savedTo !== '') rows.push(...wrap(`Also saved to ${flow.savedTo}`, width).map(line => [t(line, GREEN)]))
+  const read = ticketLine(flow.ticket ?? '')
+  if (read !== '') rows.push(...wrap(read, width).map(line => [t(line, MUTED)]))
   if (flow.interpretation !== '') rows.push([], heading('READING', width), ...paragraph(flow.interpretation, width, TEXT))
   rows.push([], heading(flow.level > 0 ? `EXECUTION · LEVEL ${flow.level}` : 'WHAT I ADDED', width))
   if (flow.added.length === 0) rows.push([t(fit('Nothing new was needed.', width), MUTED)])
